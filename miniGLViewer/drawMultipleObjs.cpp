@@ -1,5 +1,14 @@
 /*
-render cube (no shading or normals) with camera movement capablity
+render multiple objects from .obj file with camera movement capablity
+features/constraints:
+    - objects have normals but no texture
+    - single directional light source
+    - object rotation toggled with keys not mouse
+
+TODO:
+    - fix object distortion
+    - add multiple light sources
+    - improve camera movement so more intuitive
 */
 
 #include "viewer.hpp"
