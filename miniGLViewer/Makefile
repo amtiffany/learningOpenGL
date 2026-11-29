@@ -8,6 +8,10 @@ TARGET = viewer
 $(TARGET): $(SOURCES)
 	$(CXX) $(CXXFLAGS) $(SOURCES) -o $(TARGET) $(LDLIBS)
 
+multiple: 
+	$(CXX) drawMultipleObjs.cpp parseSimpleObj.cpp $(LDLIBS) -o multiple
+
 .PHONY: clean
 clean:
 	rm -f $(TARGET)
+	rm multiple
