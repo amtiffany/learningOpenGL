@@ -38,12 +38,12 @@ glm::mat4 projection;
 // list of 3d objects. obj i has verts = objVerts[i] and indices = objIdx[i]
 // objVerts is a list of Vertex objects, containing position/tecture/normal data 
 // in the order they appear in the original .obj file.
-// objIdx[i] has the following format:
-//  objIdx[i][j] = position coord of vertex j
-//  objIdx[i][j + 1] = texture coord of vertex j
-//  objIdx[i][j + 2] = normal coord of vertex j
+// objIdx stores pos/tex/norm triples for each object s.t. obj[i][j] = pos of vert j in obj j, obj[i][j + 1] = norm, etc 
 std::vector<std::vector<Vertex>> objVerts(NUM_OBJS);
 std::vector<std::vector<int>> objIdx(NUM_OBJS);
+
+// holds the index of the corners of each face (used for element buffer)
+std::vector<std::vector<unsigned int>> cornerIdx(NUM_OBJS);
 
 // global variables pertaining to position of objects and camera
 std::vector<float> rotationX(NUM_OBJS);
@@ -185,7 +185,7 @@ void drawObject(int modelIdx) {
     );
 
     glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    glDrawElements(GL_TRIANGLES, (GLsizei) objIdx[modelIdx].size(), GL_UNSIGNED_INT, 0);
+    glDrawElements(GL_TRIANGLES, (GLsizei) cornerIdx[modelIdx].size(), GL_UNSIGNED_INT, 0);
 }
 
 void display()
@@ -357,6 +357,8 @@ int main(int argc, char* argv[])
             return 0;
         }
 
+        std::cout << "obj "<<i<<" has " << num_verts << " verts.\n"; 
+
         total_verts += num_verts;
 
         // init global vars pertaining to position etc
@@ -364,6 +366,12 @@ int main(int argc, char* argv[])
         rotationY[i] = 0.0f;
 
         rotateObjects[i] = false;
+
+        // fill corners 
+        // since the vertices in objVerts are in order, each elem in corners is in ascending order
+        cornerIdx[i].resize(objVerts[i].size());
+        for (unsigned int k = 0; k < cornerIdx[i].size(); k++)
+            cornerIdx[i][k] = k;
         
     }
 
@@ -424,8 +432,8 @@ int main(int argc, char* argv[])
 
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO[i]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-            objIdx[i].size() * sizeof(int),
-            objIdx[i].data(),
+            cornerIdx[i].size() * sizeof(int),
+            cornerIdx[i].data(),
             GL_STATIC_DRAW
         );
 
