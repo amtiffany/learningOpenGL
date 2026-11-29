@@ -1,5 +1,9 @@
 /*
-render cube (no shading or normals) with camera movement capablity
+render object from .obj file with camera movement capablity
+features/constraints:
+    - objects have normals but no texture
+    - single directional light source
+    - only one object rendered at a time
 */
 
 #include "viewer.hpp"
