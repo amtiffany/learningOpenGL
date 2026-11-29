@@ -89,10 +89,24 @@ out vec4 FragColor;
 
 void main() {
     vec3 N = normalize(FragNormal);
-    vec3 L = normalize(vec3(4.0, 4.0, 4.0));
-    float diff = max(dot(N, L), 0.0);
-    vec3 color = vec3(0.3, 0.0, 0.1);
-    FragColor = vec4(color * (0.15 + diff), 1.0);
+
+    // intensity of light sources
+    vec3 brightness1 = normalize(vec3(4.0, 4.0, 4.0));
+    vec3 brightness2 = normalize(vec3(-4.0, 4.0, 4.0));
+
+    // colors of light sources
+    vec3 color1 = vec3(0.0, 0.25, 0.5);
+    vec3 color2 = vec3(0.25, 0.0, 0.5);
+
+    // light sources
+    vec3 light1 = color1 * max(dot(N, brightness1), 0.0);
+    vec3 light2 = color2 * max(dot(N, brightness2), 0.0);
+    vec3 ambience = vec3(0.15);
+
+    // color of object
+    vec3 color = vec3(1.0, 1.0, 1.0);
+
+    FragColor = vec4(color * (ambience + light1 + light2), 1.0);
 }
 )";
 
