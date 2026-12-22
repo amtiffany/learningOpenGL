@@ -8,14 +8,17 @@ based heavily on tinyobjloader sample code
 
 #include "viewer.hpp"
 
-// parse a single obj from .obj file
-// param inputfile: path to file to parse
-// param vertices:  empty vector of type Vertex, stores the position/texture/normal of each vertex in the .obj
-// param indices:   empty vector of type int, stores the indices of the p/t/n for the verts in each face 
-//       format:    indices[i] -> index of position in vertices array
-//                  indices[i + 1] -> index of texture in vertices array (left as -1 if no texture)
-//                  indices[i + 2] -> index of normals in vertices array
-// return: number of vertices
+/*
+parse a single obj from .obj file
+PARAMS:
+    inputfile:  path to file to parse
+    vertices:   empty vector of type Vertex, stores the position/texture/normal of each vertex in the .obj
+    indices:    empty vector of type int, stores the indices of the p/t/n for the verts in each face 
+                    indices[i] -> index of position in vertices array
+                    indices[i + 1] -> index of texture in vertices array (left as -1 if no texture)
+                    indices[i + 2] -> index of normals in vertices array
+RETURN: number of vertices
+*/
 int parseSingleObj(std::string inputfile, std::vector<Vertex> &vertices, std::vector<int> &indices) {
 
     tinyobj::ObjReaderConfig config;
@@ -81,7 +84,7 @@ int parseSingleObj(std::string inputfile, std::vector<Vertex> &vertices, std::ve
 
             index_offset += fv;
             // per-face material
-            shapes[s].mesh.material_ids[f];
+            // shapes[s].mesh.material_ids[f];
         }
 
         

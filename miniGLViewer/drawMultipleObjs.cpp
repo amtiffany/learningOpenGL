@@ -6,21 +6,16 @@ features/constraints:
     - object rotation toggled with keys not mouse
 
 TODO:
-    - fix object distortion
-    - add multiple light sources
     - improve camera movement so more intuitive
 */
 
 #include "viewer.hpp"
-
-
-#define NUM_OBJS 2
 #define ROTATION_CONSTANT 0.5f
 
 // lists of buffers for each object
-std::vector<GLuint> VAO(NUM_OBJS);
-std::vector<GLuint> VBO(NUM_OBJS);
-std::vector<GLuint> EBO(NUM_OBJS);
+std::vector<GLuint> VAO;
+std::vector<GLuint> VBO;
+std::vector<GLuint> EBO;
 
 GLuint shaderProgram;
 
@@ -28,36 +23,54 @@ GLint modelLoc;
 GLint viewLoc;
 GLint projectionLoc;
 
-// list of model matrices
 glm::mat4 model;
 glm::mat4 view;
 glm::mat4 projection;
 
-
+int num_objects = 1;
+int type = 0; // type of object being rendered (0 indicates from .obj file, 1 for cone, 2 for cylinder)
 
 // list of 3d objects. obj i has verts = objVerts[i] and indices = objIdx[i]
 // objVerts is a list of Vertex objects, containing position/tecture/normal data 
 // in the order they appear in the original .obj file.
 // objIdx stores pos/tex/norm triples for each object s.t. obj[i][j] = pos of vert j in obj j, obj[i][j + 1] = norm, etc 
-std::vector<std::vector<Vertex>> objVerts(NUM_OBJS);
-std::vector<std::vector<int>> objIdx(NUM_OBJS);
+std::vector<std::vector<Vertex>> objVerts;
+std::vector<std::vector<int>> objIdx;
 
 // holds the index of the corners of each face (used for element buffer)
-std::vector<std::vector<unsigned int>> cornerIdx(NUM_OBJS);
+std::vector<std::vector<int>> cornerIdx;
 
-// global variables pertaining to position of objects and camera
-std::vector<float> rotationX(NUM_OBJS);
-std::vector<float> rotationY(NUM_OBJS);
-
-int lastMouseX;
-int lastMouseY;
+// rotation of camera
+float cameraRotationX = 0;
+float cameraRotationY = 0;
+bool rotateCamera = false;
 
 float cameraDistance = 4.0f;
 glm::vec3 cameraPosition(0.0f, 0.0f, cameraDistance);
 glm::vec3 cameraView(0.0f,0.0f,0.0f);
 
+// rotation of objects
+std::vector<float> rotationX;
+std::vector<float> rotationY;
+std::vector<bool> rotateObjects;
+
+
+// mouse states
 bool mousePressed = false;
-std::vector<bool> rotateObjects(NUM_OBJS);
+int lastMouseX = 0;
+int lastMouseY = 0;
+
+// axes
+struct AxisVertex { glm::vec3 position; glm::vec3 color; };
+
+GLuint axisProgram, axisVAO, axisVBO;
+GLint axisModelLoc, axisViewLoc, axisProjLoc;
+
+AxisVertex axes[] = {
+    {{0,0,0},{1,0,0}}, {{2,0,0},{1,0,0}},
+    {{0,0,0},{0,1,0}}, {{0,2,0},{0,1,0}},
+    {{0,0,0},{0,0,1}}, {{0,0,2},{0,0,1}}
+};
 
 // shader files
 
@@ -92,7 +105,8 @@ void main() {
 
     // intensity of light sources
     vec3 brightness1 = normalize(vec3(4.0, 4.0, 4.0));
-    vec3 brightness2 = normalize(vec3(-4.0, 4.0, 4.0));
+    // vec3 brightness2 = normalize(vec3(-4.0, 4.0, 4.0));
+    vec3 brightness2 = normalize(vec3(0,0,0));
 
     // colors of light sources
     vec3 color1 = vec3(0.0, 0.25, 0.5);
@@ -109,6 +123,31 @@ void main() {
     FragColor = vec4(color * (ambience + light1 + light2), 1.0);
 }
 )";
+
+
+// shaders for axes/line segments
+const char* axisVS = R"(
+#version 450 core
+layout (location = 0) in vec3 aPos;
+layout (location = 1) in vec3 aColor;
+out vec3 vColor;
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+void main() {
+    gl_Position = projection * view * model * vec4(aPos, 1.0);
+    vColor = aColor;
+}
+)";
+
+const char* axisFS = R"(
+#version 450 core
+in vec3 vColor;
+out vec4 FragColor;
+void main() { FragColor = vec4(vColor, 1.0); }
+)";
+
+
 
 
 // compile shader files
@@ -184,7 +223,6 @@ void drawObject(int modelIdx) {
     // init transformation matrix as identity
     model= glm::mat4(1.0f);
 
-
     // rotate model by current change in x, y angle
     model = glm::rotate(
         model,
@@ -200,18 +238,48 @@ void drawObject(int modelIdx) {
 
     glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
     glDrawElements(GL_TRIANGLES, (GLsizei) cornerIdx[modelIdx].size(), GL_UNSIGNED_INT, 0);
+
+
+
+
+    // draw wireframe over the object
+    // glm scale scales around origin, so its not aligned correctly
+    // TODO: make aligned
+
+    // // scale model slightly so that solid mesh and wireframe dont collide
+    // model = glm::scale(
+    //     model,
+    //     glm::vec3(1.01f)
+    // );
+
+    // // set fill mode, upload new model, and draw wireframe
+    // glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+    // glPolygonMode(GL_FRONT_AND_BACK, GL_LINE); // changes from solid color to wireframe
+    // glDrawElements(GL_TRIANGLES, (GLsizei) cornerIdx[modelIdx].size(), GL_UNSIGNED_INT, 0);
+    // glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
+
+}
+
+
+void updateView() {
+
+    // rotate camera around camera view
+    cameraPosition = cameraView + cameraDistance * glm::vec3(
+        cos(glm::radians(cameraRotationX)) * sin(glm::radians(cameraRotationY)),
+        sin(glm::radians(cameraRotationX)),
+        cos(glm::radians(cameraRotationX)) * cos(glm::radians(cameraRotationY))
+    );
+
+    
+    view = glm::lookAt(cameraPosition, cameraView, glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
 void display()
 {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-
-    view = glm::lookAt(
-        cameraPosition, // position of camera
-        cameraView, // where the camera looks
-        glm::vec3(0.0f, 1.0f, 0.0f)// vector corresponding to the up direction
-    );
+    updateView();
 
     // Activate shader program
     glUseProgram(shaderProgram);
@@ -221,22 +289,30 @@ void display()
     glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projection));
 
     // Draw each object
-    for (int i = 0; i < NUM_OBJS; i++) 
+    for (int i = 0; i < num_objects; i++) 
     {
         drawObject(i);
     }
 
 
-    glutSwapBuffers();
-}
+    // display axes
+    glUseProgram(axisProgram);
+    glm::mat4 axisModel(1.0f);
+    glUniformMatrix4fv(axisModelLoc, 1, GL_FALSE, glm::value_ptr(axisModel));
+    glUniformMatrix4fv(axisViewLoc, 1, GL_FALSE, glm::value_ptr(view));
+    glUniformMatrix4fv(axisProjLoc, 1, GL_FALSE, glm::value_ptr(projection));
+    glBindVertexArray(axisVAO);
+    glDrawArrays(GL_LINES, 0, 6);
 
-void updateView() {
-    view = glm::lookAt(cameraPosition, cameraView, glm::vec3(0.0f, 1.0f, 0.0f));
+    glutSwapBuffers();
 }
 
 
 void keyboard(unsigned char key, int xf, int y) 
 {
+
+    // TODO:
+    // fix x/z movement so that it is aligned when camera is rotated
     const float step = 0.1f;
     switch (key) {
         case 'w': cameraPosition.z -= step; cameraView.z -= step; break; // closer
@@ -245,6 +321,7 @@ void keyboard(unsigned char key, int xf, int y)
         case 'd': cameraPosition.x += step; cameraView.x += step; break;
         case '1': rotateObjects[0] = !rotateObjects[0]; break;
         case '2': rotateObjects[1] = !rotateObjects[1]; break;
+        case 'c': rotateCamera = !rotateCamera; break;
         default: return;
     }
     cameraDistance = cameraPosition.z;
@@ -262,12 +339,12 @@ void mouse(int button, int state, int x, int y)
         if (state == GLUT_DOWN)
         {
             
-        cameraDistance += (button == 3) ? -0.25f : 0.25f;
-        if (cameraDistance < 0.5f) cameraDistance = 0.5f; // distance should not be zero
-        cameraPosition[2] = cameraDistance; // update camera z 
+            cameraDistance += (button == 3) ? -0.25f : 0.25f;
+            if (cameraDistance < 0.5f) cameraDistance = 0.5f; // distance should not be zero
+            cameraPosition[2] = cameraDistance; // update camera z 
 
-        updateView();
-        glutPostRedisplay();
+            updateView();
+            glutPostRedisplay();
 
         }
     } 
@@ -303,7 +380,7 @@ void mouseMotion(int x, int y)
         int deltaY = (y - lastMouseY) * ROTATION_CONSTANT;
 
         // update the change rotation for all objects being rotated
-        for (int i = 0; i < NUM_OBJS; i++) 
+        for (int i = 0; i < num_objects; i++) 
         { 
             if (rotateObjects[i])
             {
@@ -311,6 +388,14 @@ void mouseMotion(int x, int y)
                 rotationX[i] += deltaY;
 
             }
+
+        }
+
+        // update  camera rotation
+        if (rotateCamera){
+            cameraRotationY += deltaX;
+            cameraRotationX += deltaY;
+            updateView();
 
         }
 
@@ -348,47 +433,161 @@ void reshape(int width, int height)
 }
 
 
-
 int main(int argc, char* argv[])
 {
 
-    lastMouseX = 0;
-    lastMouseY = 0;
-
-    // parse object data from "tetrahedron.obj"
-    std::vector<std::string> filenames;
-    filenames.push_back("tetrahedron0.obj");
-    filenames.push_back("tetrahedron1.obj");
-
-    int num_verts = 0;
-    int total_verts = 0;
-    for (int i = 0; i < NUM_OBJS; i++) 
-    {
-        // parse obj i
-        num_verts = parseSingleObj(filenames[i], objVerts[i], objIdx[i]);
-        if(num_verts < 1) { 
-            std::cout << "failed to retrieve info from " << filenames[i] << "\n"; 
-            return 0;
-        }
-
-        std::cout << "obj "<<i<<" has " << num_verts << " verts.\n"; 
-
-        total_verts += num_verts;
-
-        // init global vars pertaining to position etc
-        rotationX[i] = 0.0f;
-        rotationY[i] = 0.0f;
-
-        rotateObjects[i] = false;
-
-        // fill corners 
-        // since the vertices in objVerts are in order, each elem in corners is in ascending order
-        cornerIdx[i].resize(objVerts[i].size());
-        for (unsigned int k = 0; k < cornerIdx[i].size(); k++)
-            cornerIdx[i][k] = k;
-        
+    if (argc > 1) {
+        type = std::stoi(argv[1]);
+        num_objects = std::stoi(argv[2]);
     }
 
+    std::vector<std::string> filepaths;
+
+    int total_verts = 0;
+
+    VAO.resize(num_objects);
+    VBO.resize(num_objects);
+    EBO.resize(num_objects);
+    objVerts.resize(num_objects);
+    objIdx.resize(num_objects);
+    cornerIdx.resize(num_objects);
+    rotationX.resize(num_objects);
+    rotationY.resize(num_objects);
+    rotateObjects.resize(num_objects);
+
+
+
+    if (type == 0)
+    {
+        int num_verts = 0;
+
+        if (num_objects > 6) num_objects = 6;
+        filepaths.push_back("tetrahedrons/tetrahedron0.obj");
+        filepaths.push_back("tetrahedrons/tetrahedron1.obj");
+        filepaths.push_back("tetrahedrons/tetrahedron2.obj");
+        filepaths.push_back("tetrahedrons/tetrahedron3.obj");
+        filepaths.push_back("tetrahedrons/tetrahedron4.obj");
+        filepaths.push_back("tetrahedrons/tetrahedron5.obj");
+        
+
+        for (int i = 0; i < num_objects; i++) 
+        {
+            // parse obj i
+            num_verts = parseSingleObj(filepaths[i], objVerts[i], objIdx[i]);
+            
+            if(num_verts < 1) { 
+                std::cout << "failed to retrieve info from " << filepaths[i] << "\n"; 
+                return 0;
+            }
+
+            // print info
+            std::cout << "obj "<<i<<" has " << num_verts << " verts.\n"; 
+
+            total_verts += num_verts;
+
+            // init global vars pertaining to position etc
+            rotationX[i] = 0.0f;
+            rotationY[i] = 0.0f;
+
+            rotateObjects[i] = false;
+
+            // fill corners 
+            // since the vertices in objVerts are in order, each elem in corners is in ascending order
+            cornerIdx[i].resize(objVerts[i].size());
+            for (unsigned int k = 0; k < cornerIdx[i].size(); k++)
+                cornerIdx[i][k] = k;
+            
+        }
+    } 
+    else if (type == 1)
+    {
+        for (int i = 0; i < num_objects; i++) 
+        {
+            
+            int height = 2;
+            int num_circle_faces = 32;
+            if (argc > 3) 
+            {
+                height = std::stoi(argv[3]);
+            }
+            if (argc > 4) 
+            {
+                num_circle_faces = std::stoi(argv[4]);
+            }
+            
+            
+            total_verts = 2*num_circle_faces;
+            generateCone(height, 0, 0, 0, num_circle_faces, objVerts[i], objIdx[i], cornerIdx[i]);
+            if(objVerts[i].size() < 1 || objIdx[i].size() < 1 || cornerIdx[i].size() < 1) { 
+                std::cout << "failed to generate cone " << "\n"; 
+                return 0;
+            }
+
+            // print info
+            std::cout << "num verts " <<objVerts[i].size() << "\n"; 
+            std::cout << "num idx " <<objIdx[i].size() << "\n"; 
+
+            for(int j =0; j < objVerts[i].size(); j++) 
+            {
+                std::cout << "vert " << j<< " = (" << objVerts[i][j].position[0] << ", " << objVerts[i][j].position[1] << ", " << objVerts[i][j].position[2] << ") \n";
+
+            }
+            
+
+            // init global vars pertaining to position etc
+            rotationX[i] = 0.0f;
+            rotationY[i] = 0.0f;
+
+            rotateObjects[i] = false;
+
+            // dont need to fill corners since generateCone does that for us
+            
+        }
+    }
+    else 
+    {
+        for (int i = 0; i < num_objects; i++) 
+        {
+            
+            int height = 2;
+            int num_circle_faces = 32;
+            if (argc > 3) 
+            {
+                height = std::stoi(argv[3]);
+            }
+            if (argc > 4) 
+            {
+                num_circle_faces = std::stoi(argv[4]);
+            }
+
+            total_verts = 2*num_circle_faces;
+            generateCylinder(height, 0, 0, 0, num_circle_faces, objVerts[i], objIdx[i], cornerIdx[i]);
+            if(objVerts[i].size() < 1 || objIdx[i].size() < 1 || cornerIdx[i].size() < 1) { 
+                std::cout << "failed to generate cylinder " << "\n"; 
+                return 0;
+            }
+
+            // print info
+            std::cout << "num verts " <<objVerts[i].size() << "\n"; 
+            std::cout << "num idx " <<objIdx[i].size() << "\n"; 
+
+            for(int j =0; j < objVerts[i].size(); j++) 
+            {
+                std::cout << "vert " << j<< " = (" << objVerts[i][j].position[0] << ", " << objVerts[i][j].position[1] << ", " << objVerts[i][j].position[2] << ") \n";
+
+            }
+            
+
+            // init global vars pertaining to position etc
+            rotationX[i] = 0.0f;
+            rotationY[i] = 0.0f;
+
+            rotateObjects[i] = false;
+
+            // dont need to fill corners since generateCylinder does that for us
+        }
+    }
+    
 
     // init glut
     glutInit(&argc, argv);
@@ -413,11 +612,10 @@ int main(int argc, char* argv[])
 
     // Enable depth testing
     glEnable(GL_DEPTH_TEST);
-    // glPolygonMode(GL_FRONT_AND_BACK, GL_LINE); // changes from solid color to wireframe
 
 
     // Create VAO and VBOs for each object
-    for (int i = 0; i < NUM_OBJS; i++) 
+    for (int i = 0; i < num_objects; i++) 
     {
         glGenVertexArrays(1, &VAO[i]);
         glGenBuffers(1, &VBO[i]);
@@ -454,9 +652,8 @@ int main(int argc, char* argv[])
         glBindVertexArray(0);
     }
 
-    
 
-    // Create shader program
+    // Create shader program for objects
     shaderProgram = createShaderProgram(
         vertexShaderSource,
         fragmentShaderSource
@@ -466,6 +663,27 @@ int main(int argc, char* argv[])
     {
         return 1;
     }
+
+
+
+    /// shader program for axes
+    axisProgram = createShaderProgram(axisVS, axisFS);
+    axisModelLoc = glGetUniformLocation(axisProgram, "model");
+    axisViewLoc = glGetUniformLocation(axisProgram, "view");
+    axisProjLoc = glGetUniformLocation(axisProgram, "projection");
+
+    glGenVertexArrays(1, &axisVAO);
+    glGenBuffers(1, &axisVBO);
+    glBindVertexArray(axisVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, axisVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(axes), axes, GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(AxisVertex),
+        (void*)offsetof(AxisVertex, position));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(AxisVertex),
+        (void*)offsetof(AxisVertex, color));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
 
     // Get uniform locations
     modelLoc = glGetUniformLocation(shaderProgram, "model");
